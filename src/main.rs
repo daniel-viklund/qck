@@ -1,10 +1,15 @@
+// Windows: a background app without a console window. Test binaries keep one.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 #[cfg(windows)]
 mod windows;
 #[cfg(any(windows, test))]
 mod windows_launch;
 fn main() {
     let args: Vec<_> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("check") {
+    let check = args.get(1).map(String::as_str) == Some("check");
+    #[cfg(windows)]
+    windows::init_output(check);
+    if check {
         let path = args
             .get(2)
             .map(String::as_str)
@@ -29,7 +34,7 @@ fn main() {
     #[cfg(windows)]
     {
         if let Err(e) = windows::run(args.get(1).map(String::as_str)) {
-            eprintln!("qck: {e}");
+            windows::report_fatal(&e);
             std::process::exit(1);
         }
     }

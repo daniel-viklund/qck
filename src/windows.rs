@@ -2,14 +2,17 @@ use qck::{Action, Context, Runtime};
 use std::{
     collections::HashMap,
     ffi::c_void,
+    fs::OpenOptions,
     mem::{size_of, zeroed},
-    os::windows::ffi::OsStrExt,
+    os::windows::{ffi::OsStrExt, io::IntoRawHandle},
+    path::PathBuf,
     ptr::null_mut,
+    sync::atomic::{AtomicBool, Ordering},
 };
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::{Dwm::*, Gdi::*},
-    System::Threading::*,
+    System::{Console::*, SystemInformation::GetLocalTime, Threading::*},
     UI::{HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
 
@@ -19,6 +22,78 @@ fn wide(s: &str) -> Vec<u16> {
 fn last_error(action: &str) -> String {
     format!("{action}: {}", std::io::Error::last_os_error())
 }
+
+/// True when Qck runs without a console or redirected stderr (the normal case).
+static BACKGROUND: AtomicBool = AtomicBool::new(false);
+
+fn missing(std_handle: STD_HANDLE) -> bool {
+    let handle = unsafe { GetStdHandle(std_handle) };
+    handle.is_null() || handle == INVALID_HANDLE_VALUE
+}
+
+/// Qck is a GUI-subsystem program: it starts without a console, and without
+/// standard handles unless the launcher redirected them. `check` prints to the
+/// terminal that launched it. The shortcut app appends its log to
+/// %LOCALAPPDATA%\qck\qck.log instead: a console blocks writers while the user
+/// has text selected in it, which would stall the action worker.
+pub fn init_output(check: bool) {
+    if check {
+        if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 {
+            for std_handle in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+                if missing(std_handle)
+                    && let Ok(console) = OpenOptions::new().write(true).open("CONOUT$")
+                {
+                    unsafe { SetStdHandle(std_handle, console.into_raw_handle() as HANDLE) };
+                }
+            }
+        }
+        return;
+    }
+    if !missing(STD_ERROR_HANDLE) {
+        return; // Redirected by the launcher; keep writing there.
+    }
+    BACKGROUND.store(true, Ordering::Relaxed);
+    let Some(directory) = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("qck"))
+    else {
+        return;
+    };
+    let path = directory.join("qck.log");
+    let _ = std::fs::create_dir_all(&directory);
+    // Start over rather than grow without bound.
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
+        let _ = std::fs::remove_file(&path);
+    }
+    let Ok(file) = OpenOptions::new().create(true).append(true).open(&path) else {
+        return;
+    };
+    // std looks the handle up on every write, so each eprintln! lands in the file.
+    unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle() as HANDLE) };
+    let mut now: SYSTEMTIME = unsafe { zeroed() };
+    unsafe { GetLocalTime(&mut now) };
+    eprintln!(
+        "qck: started {:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond
+    );
+}
+
+/// A background app that fails to start would otherwise fail silently.
+pub fn report_fatal(error: &str) {
+    eprintln!("qck: {error}");
+    if BACKGROUND.load(Ordering::Relaxed) {
+        let text = wide(&format!(
+            "Qck could not start, so no shortcuts are active.\n\n{error}"
+        ));
+        unsafe {
+            MessageBoxW(
+                null_mut(),
+                text.as_ptr(),
+                wide("Qck").as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+}
+
 struct Registrations(Vec<i32>);
 impl Drop for Registrations {
     fn drop(&mut self) {
@@ -74,7 +149,7 @@ pub fn run(path: Option<&str>) -> Result<(), String> {
         registrations.0.push(binding.id as i32);
     }
     eprintln!(
-        "qck: ready with {} shortcuts. Config: {}. Ctrl+C to quit.",
+        "qck: ready with {} shortcuts. Config: {}.",
         registrations.0.len(),
         config.display()
     );

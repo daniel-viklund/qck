@@ -55,9 +55,12 @@ cargo build --release --locked
 
 Qck reads `config/config.lua` directly from the repository (or extracted artifact)
 containing `target\release\qck.exe`. Pass a different config as the first argument
-if desired. This first Windows version runs in a console; errors
-and slow actions appear there. Ctrl+C exits and releases the shortcuts. Restart
-to load config changes. App targets are executable names or full paths.
+if desired. Qck runs in the background without a window. Errors and slow actions
+are appended to `%LOCALAPPDATA%\qck\qck.log`; a failure to start also shows a
+message box. To quit, end `qck.exe` in Task Manager (or `taskkill /f /im qck.exe`);
+Windows releases the shortcuts. Restart to load config changes. To start it at
+login, put a shortcut to `qck.exe` in the `shell:startup` folder. App targets are
+executable names or full paths.
 
 On startup, Qck discovers executable paths in the background. It checks registered
 apps, Start Menu shortcut targets, `PATH`, and installation folders (including
@@ -67,7 +70,7 @@ and cached in memory until Qck exits. Normal Windows name resolution takes
 precedence; discovered installed apps take precedence over the later drive scan.
 
 Discovery runs at background CPU/disk priority, separately from shortcuts and app
-actions. Its progress and resolved launch paths appear in the console. A large
+actions. Its progress and resolved launch paths appear in the log. A large
 drive may take time: if an unresolved shortcut says discovery is still running,
 retry after the search finds the app. The drive scan skips inaccessible folders,
 symlinks/junctions, and removable or mapped network drives. Restart Qck to discover
