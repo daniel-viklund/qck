@@ -70,6 +70,8 @@ struct Event {
 pub struct Runtime {
     sender: SyncSender<Event>,
     pub bindings: Vec<Binding>,
+    /// Windows only: keep taskbars hidden except while Start or the taskbar has focus.
+    pub hide_taskbar: bool,
 }
 
 impl Runtime {
@@ -109,7 +111,10 @@ impl Runtime {
                         return;
                     }
                 };
-                if ready_tx.send(Ok(config.bindings.clone())).is_err() {
+                if ready_tx
+                    .send(Ok((config.bindings.clone(), config.hide_taskbar)))
+                    .is_err()
+                {
                     return;
                 }
                 while let Ok(event) = events.recv() {
@@ -132,8 +137,12 @@ impl Runtime {
                 }
             })
             .map_err(|e| e.to_string())?;
-        let bindings = ready_rx.recv().map_err(|e| e.to_string())??;
-        Ok(Self { sender, bindings })
+        let (bindings, hide_taskbar) = ready_rx.recv().map_err(|e| e.to_string())??;
+        Ok(Self {
+            sender,
+            bindings,
+            hide_taskbar,
+        })
     }
 }
 
@@ -142,6 +151,7 @@ struct Config {
     bindings: Vec<Binding>,
     callbacks: Vec<RegistryKey>,
     fuel: Rc<Cell<u32>>,
+    hide_taskbar: bool,
 }
 impl Config {
     fn load(
@@ -221,6 +231,24 @@ impl Config {
                     Ok(())
                 })?,
             )?;
+            let hide_taskbar = Rc::new(Cell::new(false));
+            let (requested, in_config) = (hide_taskbar.clone(), configuring.clone());
+            let windows = platform == "windows";
+            qck.set(
+                "hide_taskbar",
+                lua.create_function(move |_, ()| {
+                    if !in_config.get() {
+                        return Err(mlua::Error::external(
+                            "hide_taskbar may only be called at startup",
+                        ));
+                    }
+                    if !windows {
+                        return Err(mlua::Error::external("hide_taskbar is Windows-only"));
+                    }
+                    requested.set(true);
+                    Ok(())
+                })?,
+            )?;
             let native = Rc::new(RefCell::new(native));
             for (table_name, methods) in [
                 ("window", vec![("snap", "snap"), ("cycle_app", "cycle")]),
@@ -266,6 +294,7 @@ impl Config {
                 bindings,
                 callbacks,
                 fuel,
+                hide_taskbar: hide_taskbar.get(),
             })
         };
         load().map_err(|e| e.to_string())
@@ -380,6 +409,25 @@ mod tests {
     #[test]
     fn config_cannot_run_actions() {
         assert!(validate("qck.window.snap('left')", "macos").is_err());
+    }
+    #[test]
+    fn hide_taskbar_is_a_windows_startup_option() {
+        let load =
+            |source: &str, os: &str| Config::load_with_profile(source, os, "", |_, _| Ok(()));
+        assert!(load("qck.hide_taskbar()", "windows").unwrap().hide_taskbar);
+        assert!(!load("", "windows").unwrap().hide_taskbar);
+        assert!(
+            load("qck.hide_taskbar()", "macos")
+                .err()
+                .unwrap()
+                .contains("Windows-only")
+        );
+        let config = load(
+            "qck.bind('ctrl+h', function() qck.hide_taskbar() end)",
+            "windows",
+        )
+        .unwrap();
+        assert!(config.invoke(1).unwrap_err().contains("startup"));
     }
     #[test]
     fn runaway_script_is_stopped() {

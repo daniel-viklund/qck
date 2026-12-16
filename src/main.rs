@@ -4,6 +4,8 @@
 mod windows;
 #[cfg(any(windows, test))]
 mod windows_launch;
+#[cfg(windows)]
+mod windows_taskbar;
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let check = args.get(1).map(String::as_str) == Some("check");

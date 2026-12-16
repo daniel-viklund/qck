@@ -8,6 +8,10 @@ qck.bind(window_mod .. "l", function() qck.window.snap("right") end)
 qck.bind(window_mod .. "k", function() qck.window.snap("full") end)
 qck.bind(window_mod .. "j", function() qck.window.cycle_app() end)
 
+-- Windows: hide the taskbar on every monitor; it shows only while Start, Search,
+-- or the taskbar has focus (press Win). Remove this line to keep the normal taskbar.
+if not mac then qck.hide_taskbar() end
+
 -- App launchers: focus an existing window, restore it if minimized, or launch.
 -- Mac targets are bundle identifiers or app names (with or without .app).
 -- Windows targets are executable names or

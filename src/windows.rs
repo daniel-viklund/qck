@@ -16,10 +16,10 @@ use windows_sys::Win32::{
     UI::{HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
-fn last_error(action: &str) -> String {
+pub(crate) fn last_error(action: &str) -> String {
     format!("{action}: {}", std::io::Error::last_os_error())
 }
 
@@ -119,6 +119,7 @@ pub fn run(path: Option<&str>) -> Result<(), String> {
     let runtime = Runtime::start(source, "windows".into(), move |action| {
         backend.perform(action)
     })?;
+    let _taskbar = crate::windows_taskbar::start(runtime.hide_taskbar);
     let mut registrations = Registrations(Vec::new());
     for binding in &runtime.bindings {
         let mut mods = MOD_NOREPEAT;
@@ -213,7 +214,7 @@ fn windows() -> Result<Vec<(usize, u32)>, String> {
     }
     Ok(result)
 }
-fn process_path(pid: u32) -> Option<String> {
+pub(crate) fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() {

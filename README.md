@@ -57,10 +57,22 @@ Qck reads `config/config.lua` directly from the repository (or extracted artifac
 containing `target\release\qck.exe`. Pass a different config as the first argument
 if desired. Qck runs in the background without a window. Errors and slow actions
 are appended to `%LOCALAPPDATA%\qck\qck.log`; a failure to start also shows a
-message box. To quit, end `qck.exe` in Task Manager (or `taskkill /f /im qck.exe`);
-Windows releases the shortcuts. Restart to load config changes. To start it at
+message box. To quit, run `taskkill /im qck.exe`, or end `qck.exe` in Task Manager
+(or `taskkill /f /im qck.exe`); Windows releases the shortcuts. Restart to load config changes. To start it at
 login, put a shortcut to `qck.exe` in the `shell:startup` folder. App targets are
 executable names or full paths.
+
+`qck.hide_taskbar()` in the config (on by default for Windows) hides the taskbar on
+every monitor, so touching the screen edge no longer reveals it. Press Win: while
+Start, Search, a tray flyout, or the taskbar itself has focus, the taskbars show;
+they hide again when focus moves on. Qck does not watch the key. It follows
+the shell's foreground-window notifications, so this adds no input hook. Qck turns on
+Windows auto-hide while it runs so maximized windows use the full screen, and puts
+back your setting when it quits.
+
+Quit with `taskkill /im qck.exe` (without `/f`) to show the taskbars again. After a
+forced kill they stay hidden: start Qck again (with or without the option), which
+shows them first, or restart Windows Explorer.
 
 On startup, Qck discovers executable paths in the background. It checks registered
 apps, Start Menu shortcut targets, `PATH`, and installation folders (including
